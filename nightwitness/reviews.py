@@ -19,6 +19,12 @@ def eligibility(result, arrays):
             "evidence_revision": result.fingerprint,
             "reason": decision.get("reason") or "The operation did not meet its measurement requirements.",
         }
+    if isinstance(decision, dict) and decision.get("outcome") == "no record":
+        return {
+            "eligible": False,
+            "evidence_revision": result.fingerprint,
+            "reason": decision.get("reason") or "This repeat does not leave a record for the saved purpose.",
+        }
     plane = arrays["main"]
     support = arrays["support"].astype(bool)
     usable = int(np.count_nonzero(support & np.isfinite(plane)))

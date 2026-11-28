@@ -96,6 +96,7 @@ details summary{cursor:pointer;margin-bottom:7px}
 .metric strong{display:block;font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .metric small{display:block;font-size:10px;margin-top:3px;color:var(--soft)}
 .data-block{margin:9px 0}
+.purpose-note{margin:7px 0;padding:6px 8px;border-left:3px solid #7c9a6d;background:#eef3e7;font-size:12px;color:#33452f}
 .data-block table{border-collapse:collapse;min-width:100%;font-size:11px}
 .table-scroll{overflow:auto;max-height:270px}
 .data-block :is(th,td){padding:5px;text-align:left;border-top:1px solid var(--line);white-space:nowrap}

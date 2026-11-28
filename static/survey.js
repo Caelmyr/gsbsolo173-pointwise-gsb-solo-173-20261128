@@ -10,6 +10,7 @@ const labels = {
   second_shift_x:"Second photo horizontal shift (px)", second_shift_y:"Second photo vertical shift (px)",
   dither_x:"Supplied sky shift in columns", dither_y:"Supplied sky shift in rows",
   brightness_minimum:"Minimum original bright-point light", radius_px:"Native window radius (px)",
+  purpose:"Intended use of this mark",
   background_maximum:"Original sky background ceiling", row_band_px:"Background band depth (px)",
   gap_ceiling:"Dark gap light threshold",
   cell_px:"Section cell size (px)", rim_px:"Optical border width (px)", minimum_light:"Minimum original light",
@@ -261,11 +262,15 @@ async function listSpots() {
     return marker;
   }));
 }
-function configureField(key, initial) {
+function configureField(key, initial, choices) {
   const label = make("label", itemLabel(key), "field");
-  const options = {descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
+  const options = {...{descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)}, ...(choices || {})};
   const entry = options[key] ? make("select") : make("input");
-  if (options[key]) entry.append(...options[key].map(value => option(value,value)));
+  if (options[key]) {
+    const entries = options[key];
+    const pairs = Array.isArray(entries) ? entries.map(value => [value,value]) : Object.entries(entries);
+    entry.append(...pairs.map(([value,title]) => option(value,title)));
+  }
   if (typeof initial === "number") {
     entry.type = "number";
     entry.step = "any";
@@ -286,13 +291,13 @@ function updateFields() {
     none:"Click a pixel for a RGB reading.",
   };
   element("drawing-instructions").textContent = {
-    "sky-ledger":"Mark an original bright detector point and enter the known sky displacement.",
+    "sky-ledger":"Mark a measured original bright detector point, choose its intended use and enter the known sky displacement.",
     "dither-repeat":"Choose the saved original marker for this exposure pair.",
     "background-ledger":"Mark opposite corners of a native background patch.",
     "background-repeat":"Choose a saved background patch or mark its corners.",
     "detector-row":"Mark the two ends of one original detector row.",
   }[operation()] || instructions[tool.drawing];
-  element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
+  element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value,tool.choices)));
   element("advanced").value = "";
   updateSavedOriginalField();
   const examples = {
@@ -353,10 +358,23 @@ function configureControlPatches(example) {
 
 const savedInput = {
   "dither-repeat": {source:"sky-ledger", parameter:"sky_finding", label:"Saved sky mark", pairOriginal:true,
-    readout:guide => "original " + guide.points[0].join(", ")},
+    readout:guide => (guide.purpose === "detector" ? "detector suspect" : "sky candidate") + " · original " + guide.points[0].join(", "),
+    eligible:item => item.report.decision?.usable !== false},
   "background-repeat": {source:"background-ledger", parameter:"background_finding", label:"Saved background patch",
-    readout:guide => "sky area " + guide.bounds_xyxy.join(", ")},
+    readout:guide => "sky area " + guide.bounds_xyxy.join(", "), eligible:() => true},
 };
+
+function applySavedGuide() {
+  const config = savedInput[operation()];
+  if (!config?.pairOriginal) return;
+  const item = state.results.find(result => result.id === element("saved-original").value && result.operation === config.source);
+  const guide = item?.report.guidance;
+  if (!guide) return;
+  for (const [key,value] of Object.entries({dither_x:guide.dither_x,dither_y:guide.dither_y,radius_px:guide.radius_px,brightness_minimum:guide.brightness_minimum})) {
+    const input = document.querySelector('[data-parameter="'+key+'"]');
+    if (input && value !== undefined) input.value = value;
+  }
+}
 
 function updateSavedOriginalField() {
   const config = savedInput[operation()];
@@ -366,11 +384,16 @@ function updateSavedOriginalField() {
   element("saved-original-label").textContent = config.label;
   const select = element("saved-original");
   const previous = select.value;
-  const available = state.results.filter(item => item.operation === config.source && item.report.guidance);
+  const available = state.results.filter(item => item.operation === config.source && item.report.guidance && config.eligible(item));
   select.replaceChildren(option("", config.pairOriginal ? "Choose a saved original mark" : "Use the current outline"), ...available.map(item =>
     option(item.id, item.report.captures[0].name + " · " + config.readout(item.report.guidance))
   ));
   if (available.some(item => item.id === previous)) select.value = previous;
+  if (!select.dataset.bound) {
+    select.dataset.bound = "1";
+    select.addEventListener("change", applySavedGuide);
+  }
+  applySavedGuide();
 }
 
 function useSavedOriginal(params) {
@@ -460,9 +483,42 @@ function profileChart(item) {
   draw.stroke();
   return canvas;
 }
-function reportData(target, report) {
+function followUpActions(report, source) {
+  if (!report.dither || !source) return null;
+  const decision = report.decision;
+  if (!decision || decision.outcome === "no record") return null;
+  const sites = Array.isArray(report.native_sites) ? report.native_sites : [];
+  const sky = sites.find(site => site.role === "same sky");
+  const detector = sites.find(site => site.role === "same detector");
+  const actions = make("div", undefined, "downloads");
+  if (decision.outcome === "sky candidate" && sky?.in_detector) {
+    const cutout = make("a", "Download sky cutout");
+    cutout.href = capURL(source.id,"cutout.png") + "?" + settings({x:sky.x,y:sky.y,radius:report.dither.witness_radius});
+    actions.append(cutout);
+  }
+  if (decision.outcome === "detector suspect" && detector?.in_detector) {
+    const review = make("button", "Open detector point");
+    review.type = "button";
+    review.addEventListener("click", () => inspectDitherPoint(source.id,[detector.x,detector.y]).catch(err));
+    actions.append(review);
+  }
+  return actions.childElementCount ? actions : null;
+}
+function purposeLine(report) {
+  if (report.mark) {
+    return "Intended use: " + report.mark.purpose_label + " · original " + report.mark.source_xy.join(", ") +
+      " · original light " + valueLabel(report.mark.source_luminance) + " / limit " + valueLabel(report.mark.brightness_minimum);
+  }
+  if (report.dither?.purpose_label) {
+    return "Saved intended use: " + report.dither.purpose_label + " · offset " + report.dither.offset_xy.join(", ");
+  }
+  return null;
+}
+function reportData(target, report, actions) {
   const result = [];
   if (report.legend) result.push(make("p",report.legend));
+  const purpose = purposeLine(report);
+  if (purpose) result.push(make("p",purpose,"purpose-note"));
   if (report.decision?.reason) result.push(make("p",report.decision.reason));
   if (report.profile) {
     const profile = profileChart(report.profile);
@@ -487,24 +543,7 @@ function reportData(target, report) {
     detail.append(summary,content);
     result.push(detail);
   }
-  const current = report.captures?.[0];
-  if (report.dither && current) {
-    const actions = make("div", undefined, "downloads");
-    const sky = report.native_sites.find(site => site.role === "same sky");
-    const detector = report.native_sites.find(site => site.role === "same detector");
-    if (sky?.in_detector) {
-      const cutout = make("a", "Download sky cutout");
-      cutout.href = capURL(current.id,"cutout.png") + "?" + settings({x:sky.x,y:sky.y,radius:report.dither.witness_radius});
-      actions.append(cutout);
-    }
-    if (detector?.in_detector) {
-      const review = make("button", "Open detector point");
-      review.type = "button";
-      review.addEventListener("click", () => inspectDitherPoint(current.id,[detector.x,detector.y]).catch(err));
-      actions.append(review);
-    }
-    result.push(actions);
-  }
+  if (actions) result.push(actions);
   target.replaceChildren(...result);
 }
 async function inspectDitherPoint(id, point) {
@@ -556,7 +595,8 @@ async function listFindings() {
 }
 function paintFindings() {
   const choices = state.results.map(item => {
-    const button = make("button",item.title + (item.review ? " · " + item.review.status : ""));
+    const kind = item.report.mark?.purpose_label || item.report.dither?.purpose_label;
+    const button = make("button",item.title + (kind ? " · " + kind : "") + (item.review ? " · " + item.review.status : ""));
     button.setAttribute("aria-pressed", String(item.id === state.active?.id));
     button.addEventListener("click", () => showFinding(item.id).catch(err));
     return button;
@@ -584,7 +624,8 @@ async function showFinding(id) {
   element("verify-result").disabled = !data.review.eligibility.eligible;
   element("status-history").replaceChildren(...data.review.history.map(row => make("p",row.status + " · " + row.reviewer + " · " + longDate(row.recorded_at) + (row.note ? " · " + row.note : ""))));
   metrics(element("saved-stats"), data.report.statistics);
-  reportData(element("saved-data"), data.report);
+  const verified = data.review.decision?.status === "verified";
+  reportData(element("saved-data"), data.report, verified ? followUpActions(data.report, data.report.captures?.[0]) : null);
   updateEvidenceLinks();
   paintFindings();
 }

@@ -21,20 +21,26 @@ class Operation:
     defaults: dict
     layer: str | None
     unit: str
+    choices: dict = None
 
     def public(self):
         return {
             "title": self.title, "group": self.group, "minimum": self.minimum,
             "maximum": self.maximum, "drawing": self.drawing, "defaults": self.defaults,
-            "layer": self.layer, "unit": self.unit,
+            "layer": self.layer, "unit": self.unit, "choices": self.choices or {},
         }
+
+
+PURPOSE_CHOICES = {"purpose": {"sky": "Sky candidate", "detector": "Detector suspect"}}
 
 
 TOOLS = OrderedDict([
     ("sky-ledger", Operation("Sky mark ledger", "Night exposures", 1, 1, "point", dither.sky_ledger,
-                             {"dither_x":5,"dither_y":0,"radius_px":2,"brightness_minimum":.60}, "selection", "linear light")),
+                             {"dither_x":5,"dither_y":0,"radius_px":2,"brightness_minimum":.60,"purpose":"sky"},
+                             "selection", "linear light", PURPOSE_CHOICES)),
     ("dither-repeat", Operation("Dither comparison", "Night exposures", 2, 2, "point", dither.repeat_mark,
-                             {"dither_x":5,"dither_y":0,"radius_px":2,"brightness_minimum":.60}, "selection", "linear light")),
+                             {"dither_x":5,"dither_y":0,"radius_px":2,"brightness_minimum":.60},
+                             "selection", "linear light")),
     ("detector-row", Operation("Night detector row", "Night exposures", 1, 1, "line", dither.detector_row,
                              {}, "path", "linear light")),
     ("bright-islands", Operation("Native bright islands", "Night exposures", 1, 1, "polygon", dither.bright_groups,
