@@ -11,6 +11,8 @@ const labels = {
   dither_x:"Supplied sky shift in columns", dither_y:"Supplied sky shift in rows",
   brightness_minimum:"Minimum original bright-point light", radius_px:"Native window radius (px)",
   background_maximum:"Original sky background ceiling", row_band_px:"Background band depth (px)",
+  sky_shift_x:"Sky shift in detector columns", subtraction_policy:"Adopted dark subtraction policy",
+  dark_tolerance:"Dark frame agreement tolerance",
   gap_ceiling:"Dark gap light threshold",
   cell_px:"Section cell size (px)", rim_px:"Optical border width (px)", minimum_light:"Minimum original light",
   descriptor:"Image cue", radius:"Sampling radius (px)", gain_limit:"Maximum channel gain",
@@ -263,7 +265,8 @@ async function listSpots() {
 }
 function configureField(key, initial) {
   const label = make("label", itemLabel(key), "field");
-  const options = {descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
+  const options = {descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes),
+    subtraction_policy:["midpoint","sky-protective","dark-complete"]};
   const entry = options[key] ? make("select") : make("input");
   if (options[key]) entry.append(...options[key].map(value => option(value,value)));
   if (typeof initial === "number") {
@@ -290,6 +293,8 @@ function updateFields() {
     "dither-repeat":"Choose the saved original marker for this exposure pair.",
     "background-ledger":"Mark opposite corners of a native background patch.",
     "background-repeat":"Choose a saved background patch or mark its corners.",
+    "sky-dark-separation":"Mark two ends of one native row; the second exposure shifts the same sky right by the entered columns.",
+    "sky-dark-repeat":"Choose the saved column dark separation, then measure a shutter-closed dark frame.",
     "detector-row":"Mark the two ends of one original detector row.",
   }[operation()] || instructions[tool.drawing];
   element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
@@ -304,6 +309,7 @@ function updateFields() {
     "dither-repeat":{x:193,y:126},
     "background-ledger":{points:[[56,78],[197,115]]},
     "background-repeat":{points:[[56,78],[197,115]]},
+    "sky-dark-separation":{points:[[53,150],[413,150]],sky_shift_x:1},
     "detector-row":{points:[[53,150],[413,150]]},
   };
   element("advanced").placeholder = JSON.stringify(examples[operation()] || {});
@@ -356,6 +362,8 @@ const savedInput = {
     readout:guide => "original " + guide.points[0].join(", ")},
   "background-repeat": {source:"background-ledger", parameter:"background_finding", label:"Saved background patch",
     readout:guide => "sky area " + guide.bounds_xyxy.join(", ")},
+  "sky-dark-repeat": {source:"sky-dark-separation", parameter:"separation_finding", label:"Saved column dark subtraction",
+    readout:guide => "row " + guide.row + " · cols " + guide.start_column + "–" + guide.stop_column + " · shift " + guide.sky_shift_x},
 };
 
 function updateSavedOriginalField() {
@@ -382,8 +390,10 @@ function useSavedOriginal(params) {
   const guide = item?.report.guidance;
   const current = state.current;
   if (!source || !guide || guide.grid[0] !== current.height || guide.grid[1] !== current.width
-      || Math.abs(source.measurement.mm_per_pixel/current.measurement.mm_per_pixel-1) > .005
       || source.measurement.orientation !== current.measurement.orientation) {
+    throw new Error("Choose a repeat on the same detector grid and orientation.");
+  }
+  if (operation() !== "sky-dark-repeat" && Math.abs(source.measurement.mm_per_pixel/current.measurement.mm_per_pixel-1) > .005) {
     throw new Error("Choose a repeat on the same detector grid, pixel spacing and orientation.");
   }
   params[config.parameter] = guide;

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lineaments, dither, sky_background, mosaic, patch_grid, native_check, objects, optical_quality, quality, reflectance, registration, render, routes, scale, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lineaments, dither, sky_background, sky_separation, mosaic, patch_grid, native_check, objects, optical_quality, quality, reflectance, registration, render, routes, scale, texture, transects
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -49,6 +49,10 @@ TOOLS = OrderedDict([
                             {"cell_px":14}, "selection", "Lab lightness")),
     ("background-pair", Operation("Paired native sky background", "Background", 2, 2, "polygon", sky_background.paired_background,
                                   {"maximum_background_change":.09}, "selection", "linear light difference")),
+    ("sky-dark-separation", Operation("Sky background ledger column dark subtraction", "Background", 2, 2, "line", sky_separation.sky_separation,
+                                  {"sky_shift_x":1,"subtraction_policy":"midpoint"}, "selection", "linear light")),
+    ("sky-dark-repeat", Operation("Sky background repeat dark check", "Background", 1, 1, "line", sky_separation.dark_repeat,
+                                  {"dark_tolerance":0.0}, "selection", "linear light")),
     ("transect", Operation("Cross-boundary profile", "Inspection scan", 1, 1, "line", transects.transect,
                           {"spacing_mm": .012, "half_width_mm": .024, "blue_trace_threshold": .02, "min_change": .019}, "edge", "relative cue")),
     ("boundary-compare", Operation("Compare boundary transects", "Inspection scan", 2, 2, "line", transects.boundary_difference,

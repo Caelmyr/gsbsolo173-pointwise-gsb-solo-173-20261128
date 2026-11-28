@@ -254,5 +254,15 @@ def luminance_from_frame(frame):
     return np.where(frame.valid, light, np.nan), frame.valid
 
 
+def linear_codes_from_frame(frame):
+    """Native, un-stretched linear detector codes on their original 0-255 scale.
+
+    The grayscale code is recovered without an sRGB transfer curve so that an
+    additive reading of sky light plus a fixed detector dark floor stays linear.
+    """
+    codes = np.einsum("...k,k->...", frame.rgb.astype(np.float64), RGB_TO_XYZ[1])
+    return np.where(frame.valid, codes, np.nan), frame.valid
+
+
 def robust_location(values):
     return centre_spread(values)
