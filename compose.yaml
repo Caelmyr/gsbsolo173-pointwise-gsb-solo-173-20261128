@@ -1,0 +1,15 @@
+name: nightwitness-176
+services:
+  workbench:
+    build: .
+    image: nightwitness-inspection:176
+    init: true
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:${NIGHTWITNESS_PORT:-8241}:8080"
+    environment:
+      NIGHTWITNESS_DATA: /data
+    volumes:
+      - survey-evidence:/data
+volumes:
+  survey-evidence:
