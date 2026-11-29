@@ -22,6 +22,7 @@ from .colour import inspect_point
 from .render import LAYERS, PALETTES, inspection_view, png_bytes, result_image
 from .reviews import change_status, review_directory
 from .spot_sheet import contact_sheet, replay_spots
+from . import slit_views
 from .store import BrokenEvidence, MissingRecord, StaleRecord, WorkspaceStore
 from .values import InputError, boolean, integer, mapping, sequence, text_value
 
@@ -355,6 +356,55 @@ def create_app(data_root=None):
         spots = store.spot_readings(capture_id)
         return jsonify(replay_spots(store.load_frame(capture), spots))
 
+    @app.get("/api/results/<result_id>/slit-plates")
+    def slit_plate_index(result_id):
+        result = store.find_result(result_id)
+        if result.operation != "slit-plan":
+            raise InputError("Choose a saved slit plate opening plan.")
+        return jsonify(plates=result.report.get("plates", []),
+                       frame_checks=result.report.get("frame_checks", []),
+                       decision=result.report.get("decision"),
+                       statistics=result.report.get("statistics"),
+                       time_split_groups=result.report.get("time_split_groups", []))
+
+    @app.get("/api/results/<result_id>/plate-view.png")
+    def slit_plate_view(result_id):
+        result = store.find_result(result_id)
+        if result.operation != "slit-plan":
+            raise InputError("Choose a saved slit plate opening plan.")
+        plate_no = integer(request.args.get("plate"), "Plate number", 1, 24)
+        plate = next((item for item in result.report["plates"] if item["plate"] == plate_no), None)
+        if plate is None:
+            raise MissingRecord("That plate is not part of the saved opening plan.")
+        direct_id = result.report["direct_frame"]
+        handle = store.find_capture(direct_id, result.workspace_id)
+        frame = store.load_frame(handle)
+        return download(slit_views.plate_view(frame, plate), "image/png",
+                        f"slit-plate-{plate_no}-direct-view.png")
+
+    @app.get("/api/results/<result_id>/plate-check.png")
+    def slit_plate_check_view(result_id):
+        result = store.find_result(result_id)
+        if result.operation != "slit-plan":
+            raise InputError("Choose a saved slit plate opening plan.")
+        plate_no = integer(request.args.get("plate"), "Plate number", 1, 24)
+        frame_id = text_value(request.args.get("frame"), "Frame reference", 64)
+        frame_check = next(
+            (row for row in result.report["frame_checks"]
+             if row["frame"] == frame_id and any(p["plate"] == plate_no for p in row["plates"])),
+            None,
+        )
+        if frame_check is None:
+            raise MissingRecord("No dither check exists for that plate and frame.")
+        plate_check = next(row for row in frame_check["plates"] if row["plate"] == plate_no)
+        plate_meta = next(item for item in result.report["plates"] if item["plate"] == plate_no)
+        handle = store.find_capture(frame_id, result.workspace_id)
+        frame = store.load_frame(handle)
+        level = result.report["brightness_minimum"]
+        return download(
+            slit_views.verification_view(frame, plate_check, plate_meta, level),
+            "image/png", f"slit-plate-{plate_no}-dither-check.png",
+        )
 
     return app
 

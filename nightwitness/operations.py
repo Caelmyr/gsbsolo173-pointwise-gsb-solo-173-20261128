@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lineaments, dither, sky_background, mosaic, patch_grid, native_check, objects, optical_quality, quality, reflectance, registration, render, routes, scale, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lineaments, dither, sky_background, mosaic, patch_grid, native_check, objects, optical_quality, quality, reflectance, registration, render, routes, scale, texture, transects, slit_plan
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -39,6 +39,9 @@ TOOLS = OrderedDict([
                              {}, "path", "linear light")),
     ("bright-islands", Operation("Native bright islands", "Night exposures", 1, 1, "polygon", dither.bright_groups,
                                 {"brightness_minimum":.60,"minimum_pixels":1}, "selection", "linear light")),
+    ("slit-plan", Operation("Slit plate opening plan", "Night exposures", 1, 24, "none", slit_plan.plan_slits,
+                            {"brightness_minimum":.60,"plate_budget":4,"spectrum_bounds":[-6,-2,6,2],
+                             "guide_window_radius":3,"direct_frame":0}, "selection", "linear light")),
     ("background-ledger", Operation("Sky background ledger", "Background", 1, 1, "line", sky_background.background_ledger,
                                   {"background_maximum":.27}, "selection", "linear light")),
     ("background-repeat", Operation("Sky background repeat", "Background", 1, 1, "line", sky_background.background_repeat,
@@ -154,7 +157,9 @@ def compute(store, workspace_id, operation, capture_ids, parameters):
     frames = [store.load_frame(handle) for handle in handles]
     options = dict(tool.defaults)
     options.update(mapping(parameters, "Measurement parameters"))
-    if tool.maximum > 2:
+    if operation == "slit-plan":
+        report, arrays = tool.handler(frames, handles, options)
+    elif tool.maximum > 2:
         report, arrays = tool.handler(frames, options)
     else:
         report, arrays = tool.handler(*frames, options)

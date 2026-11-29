@@ -19,6 +19,29 @@ def eligibility(result, arrays):
             "evidence_revision": result.fingerprint,
             "reason": decision.get("reason") or "The operation did not meet its measurement requirements.",
         }
+    if result.operation == "slit-plan":
+        stats = result.report.get("statistics", {})
+        if not stats.get("all_plates_verified") or stats.get("plates_released", 0) == 0:
+            return {
+                "eligible": False,
+                "evidence_revision": result.fingerprint,
+                "reason": "Every plate must pass its native dither checks before the opening plan can be verified.",
+            }
+        failures = []
+        for frame_check in result.report.get("frame_checks", []):
+            for plate_check in frame_check.get("plates", []):
+                if not plate_check.get("ok"):
+                    failures.append((frame_check.get("frame_name"), plate_check.get("plate")))
+        if failures:
+            return {
+                "eligible": False,
+                "evidence_revision": result.fingerprint,
+                "reason": "Plate dither verification still reports leaks, misses or missing measurements.",
+            }
+        return {
+            "eligible": True, "evidence_revision": result.fingerprint,
+            "reason": "All released plates passed the native dither checks on every frame.",
+        }
     plane = arrays["main"]
     support = arrays["support"].astype(bool)
     usable = int(np.count_nonzero(support & np.isfinite(plane)))

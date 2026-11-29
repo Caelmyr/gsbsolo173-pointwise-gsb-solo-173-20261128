@@ -99,8 +99,13 @@ def capture_uploads(frame):
 
 
 def fields_for(report):
+    # frame_checks contains nested per-plate arrays and is rendered by the
+    # dedicated slit plate panel rather than the flat tabular export.
+    skip = {"frame_checks"}
     fields = ["statistics"]
     for key, item in report.items():
+        if key in skip:
+            continue
         if key == "profile" and isinstance(item, dict) and all(isinstance(column, list) for column in item.values()):
             fields.append(key)
         elif isinstance(item, list) and item and isinstance(item[0], dict):

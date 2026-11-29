@@ -18,6 +18,8 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Copper tone colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_blue_trace_cue:"Maximum blue trace cue",
+  plate_budget:"Plates scheduled for the night", spectrum_bounds:"Spectrum bounds [l,t,r,b]",
+  guide_window_radius:"Guide window radius (px)", direct_frame:"Direct-imaging frame index",
 };
 const palettes = {
   relief:"linear-gradient(90deg,#1a2632,#315856,#769071,#d2bd83,#fcf0ca)",
@@ -266,11 +268,16 @@ function configureField(key, initial) {
   const options = {descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
   const entry = options[key] ? make("select") : make("input");
   if (options[key]) entry.append(...options[key].map(value => option(value,value)));
-  if (typeof initial === "number") {
+  if (Array.isArray(initial)) {
+    entry.type = "text";
+    entry.value = JSON.stringify(initial);
+  } else if (typeof initial === "number") {
     entry.type = "number";
     entry.step = "any";
+    entry.value = initial;
+  } else {
+    entry.value = initial;
   }
-  entry.value = initial;
   entry.dataset.parameter = key;
   label.append(entry);
   return label;
@@ -291,6 +298,7 @@ function updateFields() {
     "background-ledger":"Mark opposite corners of a native background patch.",
     "background-repeat":"Choose a saved background patch or mark its corners.",
     "detector-row":"Mark the two ends of one original detector row.",
+    "slit-plan":"Provide targets, lamp spectrum bounds, same-time groups and per-frame shifts in Additional parameters.",
   }[operation()] || instructions[tool.drawing];
   element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
   element("advanced").value = "";
@@ -325,10 +333,11 @@ function updateFields() {
       check.value = item.id;
       check.type = "checkbox";
       check.className = "timed-choice";
+      if (operation() === "slit-plan") check.checked = true;
       label.prepend(check);
       listing.append(label);
     }
-    extra.replaceChildren(make("p","Additional captures"), listing);
+    extra.replaceChildren(make("p", operation() === "slit-plan" ? "Night frames (direct frame first)" : "Additional captures"), listing);
   } else {
     extra.replaceChildren();
   }
@@ -395,12 +404,17 @@ function inputForMeasurement(save) {
   const tool = op();
   if (!selected) throw new Error("Choose a capture first.");
   const captures = [selected.id];
-  if (tool.maximum === 2 && element("secondary")?.value) captures.push(element("secondary").value);
-  if (tool.maximum > 2) captures.push(...Array.from(document.querySelectorAll(".timed-choice:checked")).map(item => item.value));
+  if (operation() === "slit-plan") {
+    captures.push(...Array.from(document.querySelectorAll(".timed-choice:checked")).map(item => item.value));
+  } else if (tool.maximum === 2 && element("secondary")?.value) captures.push(element("secondary").value);
+  if (tool.maximum > 2 && operation() !== "slit-plan") captures.push(...Array.from(document.querySelectorAll(".timed-choice:checked")).map(item => item.value));
   const params = {};
   for (const input of document.querySelectorAll("[data-parameter]")) {
     if (!input.value) continue;
-    params[input.dataset.parameter] = input.type === "number" ? Number(input.value) : input.value;
+    if (input.type === "number") params[input.dataset.parameter] = Number(input.value);
+    else if (input.dataset.parameter === "spectrum_bounds") {
+      params[input.dataset.parameter] = JSON.parse(input.value);
+    } else params[input.dataset.parameter] = input.value;
   }
   const custom = element("advanced").value.trim();
   if (custom || ["overlap","classify","scale"].includes(operation())) {
@@ -469,7 +483,7 @@ function reportData(target, report) {
     if (profile) result.push(profile);
   }
   for (const [key, rows] of Object.entries(report)) {
-    if (key === "captures" || !Array.isArray(rows) || !rows.length || Array.isArray(rows[0]) || typeof rows[0] !== "object") continue;
+    if (key === "captures" || key === "frame_checks" || !Array.isArray(rows) || !rows.length || Array.isArray(rows[0]) || typeof rows[0] !== "object") continue;
     const detail = make("details",undefined,"data-block");
     const summary = make("summary",itemLabel(key) + " · " + rows.length);
     const content = make("div",undefined,"table-scroll");
@@ -585,8 +599,71 @@ async function showFinding(id) {
   element("status-history").replaceChildren(...data.review.history.map(row => make("p",row.status + " · " + row.reviewer + " · " + longDate(row.recorded_at) + (row.note ? " · " + row.note : ""))));
   metrics(element("saved-stats"), data.report.statistics);
   reportData(element("saved-data"), data.report);
+  if (data.operation === "slit-plan") paintSlitPlates(data);
+  else element("slit-panel").replaceChildren();
   updateEvidenceLinks();
   paintFindings();
+}
+async function paintSlitPlates(data) {
+  const panel = element("slit-panel");
+  panel.replaceChildren();
+  const summary = await fetchJSON(resURL(data.id, "slit-plates"));
+  const head = make("h3", "Slit plates and native dither verification");
+  panel.append(head);
+  const banner = make("p", summary.decision?.usable
+    ? "Plan released: every plate passed all native dither checks."
+    : "Plan withheld: " + (summary.decision?.reason || "verification failed."));
+  banner.className = summary.decision?.usable ? "slit-ok" : "slit-fail";
+  panel.append(banner);
+  if (summary.time_split_groups?.length) {
+    panel.append(make("p", "Same-time groups that can only be observed in separate exposures: "
+      + summary.time_split_groups.join(", ")));
+  }
+  const frameChoices = summary.frame_checks.map(fc => option(fc.frame, fc.frame_name + " shift " + JSON.stringify(fc.shift)));
+  for (const plate of summary.plates) {
+    const card = make("article", undefined, "slit-card");
+    card.append(make("h4", "Plate " + plate.plate + " · targets " + plate.targets.join(", ")));
+    const direct = make("img");
+    direct.alt = "Direct view with plate " + plate.plate;
+    direct.src = resURL(data.id, "plate-view.png") + "?" + settings({plate: plate.plate});
+    card.append(direct);
+    const guide = make("p", plate.guide
+      ? "Guide star native pixel " + plate.guide.x + ", " + plate.guide.y + " · luminance " + plate.guide.luminance
+      : "No isolated guide star available for this plate.");
+    card.append(guide);
+    const checkLine = make("div", undefined, "slit-check-line");
+    checkLine.append(make("label", "Dither frame"));
+    const frameSelect = make("select");
+    frameSelect.append(...frameChoices.map(o => o.cloneNode(true)));
+    const checkImg = make("img");
+    checkImg.alt = "Dither verification for plate " + plate.plate;
+    const refresh = () => {
+      checkImg.src = resURL(data.id, "plate-check.png") + "?" + settings({plate: plate.plate, frame: frameSelect.value});
+    };
+    frameSelect.addEventListener("change", refresh);
+    checkLine.append(frameSelect);
+    card.append(checkLine, checkImg);
+    refresh();
+    const fc0 = summary.frame_checks.find(fc => fc.frame === frameSelect.value);
+    const pc0 = fc0?.plates.find(p => p.plate === plate.plate);
+    const verdict = make("p");
+    const renderVerdict = () => {
+      const fc = summary.frame_checks.find(row => row.frame === frameSelect.value);
+      const pc = fc?.plates.find(row => row.plate === plate.plate);
+      verdict.className = pc?.ok ? "slit-ok" : "slit-fail";
+      const parts = [];
+      parts.push((pc?.ok ? "VERIFIED" : "FAILED") + " on " + fc.frame_name);
+      if (pc?.guide_issue) parts.push("guide: " + pc.guide_issue);
+      for (const kind of ["leaks", "misses", "missing"]) {
+        if (pc?.[kind]?.length) parts.push(kind + ": " + pc[kind].map(e => e.target + "@" + e.shifted_xy.join(",")).join("; "));
+      }
+      verdict.textContent = parts.join(" · ");
+    };
+    frameSelect.addEventListener("change", renderVerdict);
+    renderVerdict();
+    card.append(verdict);
+    panel.append(card);
+  }
 }
 function updateEvidenceLinks() {
   const id = state.active?.id;
