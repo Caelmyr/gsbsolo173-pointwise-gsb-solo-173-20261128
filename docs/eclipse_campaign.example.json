@@ -1,0 +1,39 @@
+{
+  "eclipse_length": 2,
+  "low_proportion": 0.9,
+  "candidate_periods": [4, 5, 6],
+  "max_run_gap": 2,
+  "focus_period": 5,
+  "apertures": {
+    "target": {"role": "target", "x": 2, "y": 2, "size": 3},
+    "comparison": {"role": "comparison", "x": 12, "y": 2, "size": 3},
+    "sky": {"role": "sky", "x": 22, "y": 2, "size": 3}
+  },
+  "template": {
+    "slot": 0,
+    "offset_x": 0,
+    "offset_y": 0,
+    "frame_id": "capture-id-of-the-confirmed-out-of-eclipse-plate"
+  },
+  "history": [
+    {
+      "slot": 1,
+      "offset_x": 1,
+      "offset_y": 0,
+      "frame_id": "capture-id-for-cell-1"
+    },
+    {
+      "slot": 2,
+      "offset_x": 0,
+      "offset_y": 0,
+      "patches": {
+        "target": [[0.12, 0.12, 0.12], [0.12, 0.12, 0.12], [0.12, 0.12, 0.12]],
+        "comparison": [[0.55, 0.55, 0.55], [0.55, 0.55, 0.55], [0.55, 0.55, 0.55]],
+        "sky": [[0.04, 0.04, 0.04], [0.04, 0.04, 0.04], [0.04, 0.04, 0.04]]
+      }
+    }
+  ],
+  "available_slots": [4, 5, 6, 7, 8, 9, 10, 11],
+  "exposure_count": 3,
+  "save": true
+}

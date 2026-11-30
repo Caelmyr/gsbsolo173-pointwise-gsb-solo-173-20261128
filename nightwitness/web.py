@@ -22,6 +22,7 @@ from .colour import inspect_point
 from .render import LAYERS, PALETTES, inspection_view, png_bytes, result_image
 from .reviews import change_status, review_directory
 from .spot_sheet import contact_sheet, replay_spots
+from .eclipse.web import schedule_campaign, verify_campaign_capture
 from .store import BrokenEvidence, MissingRecord, StaleRecord, WorkspaceStore
 from .values import InputError, boolean, integer, mapping, sequence, text_value
 
@@ -335,6 +336,19 @@ def create_app(data_root=None):
         store.find_workspace(workspace_id)
         result = search_saved(store, workspace_id, request.args)
         return jsonify(result | {"groups": GROUPS, "review_options": REVIEW_OPTIONS})
+
+    @app.post("/api/workspaces/<workspace_id>/eclipse/schedule")
+    def eclipse_schedule(workspace_id):
+        data = payload()
+        save = boolean(data.pop("save", False), "Save result")
+        report = schedule_campaign(store, workspace_id, data, save=save)
+        code = 201 if report.get("decision") == "schedule" else 200
+        return jsonify(report), code
+
+    @app.post("/api/workspaces/<workspace_id>/eclipse/verify")
+    def eclipse_verify(workspace_id):
+        report = verify_campaign_capture(store, workspace_id, payload())
+        return jsonify(report)
 
     @app.post("/api/exchange/restore")
     def exchange_restore():
